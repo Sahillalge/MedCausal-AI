@@ -1,0 +1,50 @@
+# Environment variables & secrets (Keep .env.example tracked!)
+.env
+.env.*
+!.env.example
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+venv/
+env/
+.venv/
+ENV/
+
+# Model checkpoints & weights
+checkpoints/
+mri_checkpoints/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.h5
+*.ckpt
+
+# Data & user uploads (keep folder structure if needed, ignore contents)
+data/
+uploads/
+# Common medical imaging formats (extra safety)
+*.dcm
+*.nii
+*.nii.gz
+
+# Logs & temporary files
+*.log
+logs/
+tmp/
+temp/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Jupyter / Notebooks (if used later)
+.ipynb_checkpoints/
