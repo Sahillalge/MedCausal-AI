@@ -1,594 +1,267 @@
-# 🩺 MedCausal AI — Multimodal Medical Diagnostic Agent
+# MedCausal AI
 
-### AI-Powered Multimodal Clinical Decision Support System
+A multimodal clinical decision support prototype that combines medical image classification, patient context, LLM reasoning and a causal graph in a role-based web app.
 
-MedCausal AI is an AI-powered medical diagnostic assistance platform that integrates deep learning, Large Language Models (LLMs), and causal reasoning to support medical professionals in analyzing medical images and patient information.
+> [!WARNING]
+> **For education and research only.** This is not a medical device and has not been clinically validated. Do not use it for diagnosis or treatment, and do not load real patient data into it.
 
-The platform combines multiple diagnostic modalities, including **Chest X-rays and Brain MRI scans**, with patient medical history, symptoms, and clinical information to generate comprehensive AI-assisted diagnostic reports.
+## Features
 
-Unlike traditional image classification systems that provide predictions independently, MedCausal AI aims to combine image-based findings with relevant clinical context through an intelligent agent workflow.
+- **Chest X-ray analysis:** DenseNet121 with 14 NIH ChestX-ray14 labels and Grad-CAM heatmaps
+- **Brain MRI analysis:** EfficientNet-B0 with 4 classes (glioma, meningioma, pituitary, no tumor)
+- **LLM clinical reasoning:** Ollama (local), OpenAI or Google Gemini, with retries, provider fallback and a rule-based fallback
+- **Agent pipeline:** 13 sequential LangGraph nodes, from patient intake to report generation
+- **Causal view:** an illustrative DAG with "what-if" counterfactuals
+- **Role-based dashboards:** Admin, Doctor and Radiologist
+- **Administration:** account approval and suspension, password reset and audit logs
 
-The system provides dedicated interfaces for doctors, radiologists, and administrators, enabling collaboration throughout the diagnostic process.
+## Implementation status
 
----
+Read this before interpreting any output.
 
-## ✨ Key Features
+| Component | Status |
+|---|---|
+| Chest X-ray | Real model. **Trained weights are not included.** |
+| Brain MRI | Real model in the AI service. **Trained weights are not included.** See the routing issue below. |
+| CT, ultrasound, ECG, skin, retinal, histopathology | Placeholders that return fixed, predetermined findings |
+| Causal engine | Illustrative. Edge weights, effect estimates and counterfactual adjustments are hand-coded, not learned from data. |
+| AI service unreachable | The Node backend **saves a simulated prediction** (for example, "Pneumonia", 91.2%) without marking it as simulated |
 
-* **Multimodal Medical Image Analysis:** AI-assisted analysis of Chest X-rays and MRI images.
-* **Deep Learning Integration:** DenseNet121-based architecture for Chest X-ray analysis.
-* **AI-Powered Medical Reporting:** Combines model-generated findings with patient history and clinical symptoms.
-* **LLM Integration:** Uses Large Language Models to generate structured, context-aware diagnostic assistance.
-* **Agentic AI Workflow:** LangChain and LangGraph integration for orchestrating AI processing tasks.
-* **Doctor–Radiologist Collaboration:** Enables doctors to assign radiologists and review diagnostic reports.
-* **Role-Based Access Control:** Dedicated access and functionality for different hospital users.
-* **Interactive Dashboard:** Provides patient management, diagnostic information, and report visualization.
-* **Medical Image Management:** Supports uploading and processing medical images.
-* **Causal Reasoning:** Incorporates causal reasoning concepts to explore relationships between clinical variables and diagnostic outcomes.
+Without checkpoints, the models start from ImageNet weights with untrained medical classifiers, so their predictions are meaningless.
 
----
+**MRI routing issue:** the web app stores the modality as `MRI`, but the AI pipeline expects `Brain MRI`. Unrecognised values default to Chest X-ray, so MRI cases submitted through the app go to the chest model.
 
-## 🏗️ System Architecture
+## Architecture
 
-MedCausal AI follows a modular architecture consisting of three major components:
-
-1. React frontend for user interaction and dashboard management.
-2. Node.js backend for authentication, authorization, patient management, and report handling.
-3. Python AI backend for medical image analysis, model inference, and intelligent report generation.
-
-### Architecture Overview
-
-```text
-                 ┌──────────────────────────┐
-                 │       USERS              │
-                 │                          │
-                 │   Admin | Doctor         │
-                 │       Radiologist       │
-                 └────────────┬─────────────┘
-                              │
-                              ▼
-                 ┌──────────────────────────┐
-                 │     REACT FRONTEND      │
-                 │                          │
-                 │ Dashboard & UI           │
-                 │ Patient Management       │
-                 │ Image Upload              │
-                 │ Report Visualization     │
-                 └────────────┬─────────────┘
-                              │
-                              ▼
-                 ┌──────────────────────────┐
-                 │   NODE.JS + EXPRESS      │
-                 │                          │
-                 │ Authentication           │
-                 │ Role-Based Access        │
-                 │ Patient Management       │
-                 │ Report Management        │
-                 └────────────┬─────────────┘
-                              │
-                   ┌──────────┴──────────┐
-                   │                     │
-                   ▼                     ▼
-          ┌────────────────┐   ┌─────────────────┐
-          │    MongoDB     │   │  Python AI API  │
-          │                │   │    FastAPI      │
-          │ Users          │   └────────┬────────┘
-          │ Patients       │            │
-          │ Reports        │            ▼
-          │ Clinical Data  │   ┌─────────────────┐
-          └────────────────┘   │  AI PROCESSING  │
-                               │                 │
-                               │ DenseNet121     │
-                               │ MRI Model       │
-                               │ LLM Integration │
-                               │ LangGraph       │
-                               │ Causal Engine   │
-                               └────────┬────────┘
-                                        │
-                                        ▼
-                               ┌─────────────────┐
-                               │ AI-Generated    │
-                               │ Findings &      │
-                               │ Diagnostic      │
-                               │ Report          │
-                               └────────┬────────┘
-                                        │
-                                        ▼
-                               ┌─────────────────┐
-                               │ Doctor /        │
-                               │ Radiologist     │
-                               │ Review          │
-                               └─────────────────┘
+```mermaid
+flowchart LR
+    UI[React + Vite<br/>:5173] -->|REST| API[Node + Express<br/>:5000]
+    API --> DB[(MongoDB<br/>:27017)]
+    API -->|/api/v1/diagnose| AI[FastAPI<br/>:8000]
+    UI -->|what-if| AI
+    AI --> M[PyTorch models]
+    AI --> G[LangGraph pipeline]
+    G --> L[Ollama / OpenAI / Gemini]
 ```
 
----
+**Workflow:** a doctor registers a patient and creates a case, a radiologist uploads the scan, the AI service analyses it, the radiologist adds observations, and the doctor reviews the report.
 
-## 🔄 Diagnostic Workflow
+## Tech stack
 
-The platform follows a collaborative workflow between doctors, radiologists, and AI services.
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, Vite 8, Tailwind CSS 4, Redux Toolkit, Recharts, Chart.js |
+| Backend | Node.js, Express, Mongoose, JWT, Multer, Socket.IO |
+| AI service | FastAPI, PyTorch, torchvision, OpenCV, pydicom, LangGraph, NetworkX |
+| Database | MongoDB |
 
-### Step 1: Patient Registration
-
-The doctor or authorized hospital user registers a patient and enters relevant information, including:
-
-* Patient details
-* Medical history
-* Current symptoms
-* Previous clinical information
-
-### Step 2: Radiologist Assignment
-
-The doctor assigns the patient’s diagnostic case to an available radiologist.
-
-The radiologist receives the case and can access the relevant patient information.
-
-### Step 3: Medical Image Upload
-
-The radiologist uploads the required medical image, such as:
-
-* Chest X-ray
-* Brain MRI
-
-### Step 4: Deep Learning Analysis
-
-The uploaded image is forwarded to the Python AI backend.
-
-The appropriate deep learning model processes the image and generates prediction results.
-
-**Chest X-ray Analysis:**
-
-* DenseNet121-based deep learning model.
-* Image preprocessing.
-* Model inference.
-* Disease classification and prediction results.
-
-**MRI Analysis:**
-
-* MRI-specific image processing and model inference.
-* Analysis based on the implemented MRI model.
-
-### Step 5: AI-Assisted Report Generation
-
-The AI reporting pipeline combines:
-
-* Patient medical history.
-* Doctor-provided symptoms.
-* Deep learning model findings.
-
-The LLM processes the available information and generates a structured diagnostic report.
-
-LangGraph coordinates the relevant AI processing steps.
-
-### Step 6: Radiologist Review
-
-The radiologist reviews the AI-generated findings and report.
-
-The radiologist can provide clinical input and finalize the report according to the implemented workflow.
-
-### Step 7: Doctor Reviews the Report
-
-The doctor accesses the finalized report and uses it as additional information for clinical decision-making.
-
----
-
-## 🧠 AI & Machine Learning Components
-
-### 1. Chest X-ray Analysis — DenseNet121
-
-MedCausal AI incorporates DenseNet121 for Chest X-ray image analysis.
-
-DenseNet121 is a convolutional neural network architecture that uses dense connections between layers to improve feature propagation and feature reuse.
-
-**Implementation Details:**
-
-* Architecture: DenseNet121
-* Framework: PyTorch
-* Input: Preprocessed Chest X-ray images
-* Model checkpoint: `best_densenet121.pth`
-* Dataset: NIH ChestX-ray14
-
-The model checkpoint is maintained in:
+## Project structure
 
 ```text
-ai_backend/
-└── checkpoints/
-    └── best_densenet121.pth
-```
-
-### 2. MRI Image Analysis
-
-The platform also incorporates a dedicated MRI analysis pipeline.
-
-The MRI workflow is designed to process brain MRI images and generate model-based findings.
-
-The MRI processing implementation includes:
-
-* MRI image preprocessing.
-* Dataset handling.
-* Model training and inference components.
-* Integration with the Python AI backend.
-
-Relevant training and dataset scripts:
-
-```text
-ai_backend/
-└── training/
-    ├── models.py
-    ├── mri_dataset.py
-    ├── train_chestxray.py
-    └── train_mri.py
-```
-
-### 3. LLM-Based Diagnostic Assistance
-
-The LLM integration provides an additional reasoning layer over the available clinical information.
-
-The information supplied to the reporting workflow includes:
-
-1. Patient medical history.
-2. Doctor-provided primary symptoms.
-3. Deep learning model-generated findings.
-
-The LLM uses this information to generate structured diagnostic assistance.
-
-**Important:** LLM-generated reports are intended for professional review and should not be treated as independent medical diagnoses.
-
-### 4. LangChain and LangGraph
-
-LangChain and LangGraph are used to support the intelligent AI processing workflow.
-
-LangGraph provides a structured approach to coordinating multiple processing steps and maintaining workflow state.
-
-The architecture supports modular AI processing, making it easier to extend the system with additional diagnostic capabilities.
-
-### 5. Causal Reasoning Engine
-
-MedCausal AI also incorporates causal reasoning concepts.
-
-The intended capabilities include:
-
-* Directed Acyclic Graphs (DAGs).
-* Backdoor adjustment concepts.
-* Relationships between clinical variables.
-* Counterfactual reasoning.
-
-These components aim to explore relationships between patient characteristics and diagnostic outcomes.
-
-Causal estimates should only be interpreted within the assumptions and validation limits of the underlying implementation.
-
----
-
-## 🛠️ Technology Stack
-
-| Category          | Technologies           |
-| ----------------- | ---------------------- |
-| Frontend          | React.js, Vite         |
-| UI Framework      | Tailwind CSS           |
-| State Management  | Redux Toolkit          |
-| Backend           | Node.js, Express.js    |
-| Database          | MongoDB                |
-| AI Backend        | Python, FastAPI        |
-| Deep Learning     | PyTorch, DenseNet121   |
-| AI Orchestration  | LangChain, LangGraph   |
-| LLM Integration   | LLM APIs               |
-| Authentication    | JWT                    |
-| API Communication | REST APIs              |
-| Containerization  | Docker, Docker Compose |
-| Development Tools | Git, GitHub, Postman   |
-
----
-
-## 📂 Project Structure
-
-```text
-multidiagonostic-agent/
-│
-├── backend/
-│   ├── models/
-│   ├── routes/
-│   ├── middleware/
-│   └── server.js
-│
-├── ai_backend/
-│   ├── checkpoints/
-│   │   └── best_densenet121.pth
-│   │
-│   ├── training/
-│   │   ├── models.py
-│   │   ├── mri_dataset.py
-│   │   ├── train_chestxray.py
-│   │   └── train_mri.py
-│   │
-│   ├── main.py
+.
+├── frontend/               React app
+│   └── src/
+│       ├── components/     Auth, Dashboard, Layout, UI, viewers
+│       ├── services/
+│       └── store/
+├── backend/                Express API
+│   ├── middleware/         Authentication and roles
+│   ├── models/             Mongoose schemas
+│   └── routes/             auth, patients, reports, analytics
+├── ai_backend/             FastAPI service
+│   ├── llm_engine/         LLM providers and prompts (has its own README)
+│   ├── training/           Dataset download, training, Grad-CAM, metrics
+│   ├── agents_workflow.py  LangGraph pipeline
 │   ├── causal_engine.py
-│   ├── agents_workflow.py
-│   ├── models_hub.py
-│   └── requirements.txt
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Dashboard/
-│   │   │   └── UI/
-│   │   ├── services/
-│   │   ├── store/
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   │
-│   └── package.json
-│
+│   ├── models_hub.py       Routes each modality to a model
+│   └── main.py             API entry point
 ├── docker-compose.yml
 ├── verify_apis.py
-└── README.md
+└── verify_llm_providers.py
 ```
 
----
-
-## ⚙️ Installation and Setup
+## Getting started
 
 ### Prerequisites
 
-Install the following before running the project:
-
-* Node.js 18 or later.
-* Python 3.10 or later.
-* MongoDB.
-* Git.
-* Docker Desktop (optional).
-
-### 1. Clone the Repository
+- Node.js 20.19+ or 22.12+
+- Python 3.10
+- MongoDB running locally, or a connection string
+- Optional: [Ollama](https://ollama.com) for local LLM reasoning
+- Optional: an NVIDIA GPU for training
 
 ```bash
 git clone https://github.com/Sahillalge/MedCausal-AI.git
-
-cd Causal-Multimodal-Diagnostic-Agent-for-Medical-Imaging
+cd MedCausal-AI
 ```
 
-### 2. Configure the Backend
-
-```bash
-cd backend
-
-npm install
-```
-
-Configure the backend environment variables using your `.env` file.
-
-Example configuration (adjust variable names to match your implementation):
-
-```env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_secret_key
-```
-
-Start the backend:
-
-```bash
-npm run dev
-```
-
-Backend URL:
-
-```text
-http://localhost:5000
-```
-
-### 3. Configure the Python AI Backend
-
-Open another terminal:
+### 1. AI service
 
 ```bash
 cd ai_backend
-```
-
-Create a virtual environment:
-
-**Windows:**
-
-```powershell
 python -m venv venv
-venv\Scripts\activate
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt python-dotenv
+cp .env.example .env              # Windows: copy .env.example .env
+uvicorn main:app --reload --port 8000 --env-file .env
 ```
 
-**Linux / macOS:**
+The `--env-file` flag is needed because the code does not load `.env` itself. Interactive API docs are at `http://localhost:8000/docs`.
+
+For local LLM reasoning, pull the model named in `.env`:
 
 ```bash
-python -m venv venv
-source venv/bin/activate
+ollama pull qwen2.5
 ```
 
-Install dependencies:
+### 2. Backend
+
+Create `backend/.env`:
+
+```env
+PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27017/medcausal
+JWT_SECRET=replace_with_a_long_random_string
+AI_BACKEND_URL=http://127.0.0.1:8000
+```
+
+Then, from the project root:
 
 ```bash
-pip install -r requirements.txt
-```
-
-Start the FastAPI service using the configured application entry point.
-
-For example, if the application exposes a FastAPI instance named `app` in `main.py`:
-
-```bash
-uvicorn main:app --reload --port 8000
-```
-
-AI backend URL:
-
-```text
-http://localhost:8000
-```
-
-API documentation:
-
-```text
-http://localhost:8000/docs
-```
-
-### 4. Configure the Frontend
-
-Open another terminal:
-
-```bash
-cd frontend
-
+cd backend
 npm install
-
 npm run dev
 ```
 
-Frontend development server:
-
-```text
-http://localhost:5173
-```
-
-Make sure the frontend API configuration points to the correct backend URLs.
-
----
-
-## 🐳 Docker Setup
-
-The project includes Docker Compose configuration for containerized deployment.
-
-Make sure Docker Desktop is running.
+### 3. Frontend
 
 From the project root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Service URLs are hardcoded to local ports 5000 and 8000 in the frontend source.
+
+### Demo accounts
+
+For a **disposable local database only**:
+
+```bash
+curl -X POST http://localhost:5000/api/auth/seed
+```
+
+This **deletes all existing users** and creates demo accounts, all with the password `password123`:
+
+| Role | Email |
+|---|---|
+| Admin | `admin@medcausal.com` |
+| Doctor | `doctor@medcausal.com` |
+| Radiologist | `radiologist@medcausal.com` |
+
+## Docker
 
 ```bash
 docker compose up --build
 ```
 
-To stop the containers:
+This starts MongoDB, the backend and the AI service. Run the frontend separately as above.
+
+Known limitations of the current Docker setup:
+
+- The AI image installs `libgl1-mesa-glx`, which newer Debian releases no longer provide, so the build may fail. Replacing it with `libgl1` should resolve this.
+- No LLM settings are passed to the AI container, and `localhost:11434` inside it does not reach Ollama on your machine.
+- Heatmap files are written outside the shared uploads volume.
+
+## Models and training
+
+Run these from `ai_backend/`. Dataset downloads require [Kaggle API credentials](https://www.kaggle.com/docs/api).
+
+### Chest X-ray
+
+Dataset: [NIH ChestX-ray14](https://nihcc.app.box.com/v/ChestXray-NIHCC) (112,120 images, about 45 GB).
 
 ```bash
-docker compose down
+python training/download_dataset.py --method kaggle --output_dir ./data/chestxray14
+python training/train_chestxray.py --data_dir ./data/chestxray14
+python evaluate.py --data_dir ./data/chestxray14 --split test
 ```
 
-The services and ports depend on the current `docker-compose.yml` configuration.
+Expected checkpoint: `ai_backend/checkpoints/best_densenet121.pth`
 
----
+### Brain MRI
 
-## 📡 API Documentation
-
-### Node.js Backend APIs
-
-| Method | Endpoint                   | Description                           |
-| ------ | -------------------------- | ------------------------------------- |
-| POST   | `/api/auth/login`          | User authentication                   |
-| POST   | `/api/auth/seed`           | Initialize test users                 |
-| POST   | `/api/patients`            | Register a patient                    |
-| POST   | `/api/reports/upload`      | Upload medical reports and images     |
-| POST   | `/api/reports/:id/comment` | Add report comments or review actions |
-
-### Python AI Backend
-
-| Method | Endpoint           | Description                                               |
-| ------ | ------------------ | --------------------------------------------------------- |
-| POST   | `/api/v1/diagnose` | Process medical images through the AI diagnostic pipeline |
-
-For detailed request and response schemas, refer to the FastAPI Swagger documentation at:
-
-```text
-http://localhost:8000/docs
-```
-
----
-
-## 📊 Dataset Information
-
-### NIH ChestX-ray14
-
-The project uses the publicly available NIH ChestX-ray14 dataset for Chest X-ray research and model development.
-
-The dataset contains more than 100,000 frontal-view chest radiographs associated with 14 disease labels.
-
-Dataset reference:
-
-https://nihcc.app.box.com/v/ChestXray-Nihcc
-
-MRI dataset details should be documented separately with the exact dataset name, source, preprocessing methodology, and licensing information used in the implementation.
-
----
-
-## 🧪 Testing and Verification
-
-The project includes a verification script:
+Dataset: [Brain Tumor MRI Dataset](https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset).
 
 ```bash
-python verify_apis.py
+python training/download_mri_dataset.py
+python training/train_mri.py --data_dir ./data/brain_tumor_mri
 ```
 
-This can be used to verify supported API functionality and AI workflow components.
+Expected checkpoint: `ai_backend/mri_checkpoints/best_mri_model.pth`
 
-Additional testing should cover:
+No performance figures are published here. Report them only from your own evaluation runs.
 
-* Backend API functionality.
-* Authentication and authorization.
-* Patient registration.
-* Medical image upload.
-* Model inference.
-* LangGraph workflow execution.
-* Report generation.
-* Frontend integration.
+## API overview
 
-Model performance should be reported using actual evaluation results, including accuracy, precision, recall, F1-score, and confusion matrices where applicable.
+### Backend (`:5000`)
 
----
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login` | Register and sign in |
+| GET | `/api/auth/users` | List users (Admin) |
+| GET, POST | `/api/patients` | List or register patients |
+| POST | `/api/patients/:id/cases` | Create a case |
+| POST | `/api/reports/upload` | Upload a scan (multipart field `file`) and run analysis |
+| POST | `/api/reports/:id/run-ai` | Re-run analysis |
+| POST | `/api/reports/:id/observation` | Add an observation |
+| GET | `/api/analytics/dashboard` | Dashboard statistics |
 
-## 🔒 Security and Privacy
+LLM reasoning on these report endpoints runs only when the request includes `use_llm=true`.
 
-Medical information is sensitive and requires appropriate protection.
+### AI service (`:8000`)
 
-The system incorporates authentication and role-based access control.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/v1/diagnose` | Run the diagnostic pipeline |
+| POST | `/api/v1/causal/what-if` | Counterfactual simulation |
+| GET | `/api/v1/llm/health` | LLM provider status |
+| GET | `/api/v1/model/info` | Chest model information |
 
-For real-world deployment, additional safeguards are required, including:
+## Tests
 
-* Secure handling of patient information.
-* HTTPS communication.
-* Protected API endpoints.
-* Secure storage of medical images.
-* Access logging and audit trails.
-* Data encryption.
-* Compliance with applicable healthcare privacy regulations.
+From the project root, with the AI service's virtual environment active:
 
----
+```bash
+python verify_llm_providers.py   # LLM provider layer, uses mocks
+python verify_apis.py            # Causal engine, models and pipeline
+```
 
-## 🚀 Future Enhancements
+## Security
 
-Potential improvements include:
+**Do not expose this application to a network in its current state.**
 
-* Integration of additional medical imaging modalities.
-* Improved multimodal fusion.
-* More comprehensive clinical reasoning.
-* Explainable AI visualizations.
-* Enhanced model evaluation and external validation.
-* Integration with hospital information systems.
-* Secure cloud deployment.
-* Clinical validation with qualified medical professionals.
+- `/api/auth/seed` and `/api/patients/seed` require no authentication and delete data.
+- Public registration accepts the `Admin` role and approves it automatically.
+- Any signed-in user can call `/api/patients/clear-all`.
+- The source contains a default JWT secret and hardcoded seed credentials.
+- Uploaded files are served publicly from `/uploads`.
+- The AI service has no authentication, and both services allow any origin.
+- Using OpenAI or Gemini sends patient context to a third party.
 
----
+## Roadmap
 
-## ⚠️ Medical Disclaimer
+- Fix MRI modality routing
+- Remove or clearly label simulated and placeholder predictions
+- Secure the seed, registration and delete endpoints
+- Move service URLs and secrets into environment configuration
+- Estimate causal effects from data
+- Publish evaluation results and add external validation
 
-MedCausal AI is an academic and research-oriented project developed for educational and experimental purposes.
+## Author
 
-The AI-generated predictions and reports are not substitutes for professional medical diagnosis, clinical judgment, or treatment recommendations.
+**Sahil Lalge**, Computer Engineering student, D. Y. Patil College of Engineering, Akurdi, Pune
 
-The system has not been established as a clinically validated medical device. All outputs must be independently reviewed by qualified healthcare professionals.
-
----
-
-## 👨‍💻 Developer
-
-**Sahil Lalge**
-
-Computer Engineering Student
-D. Y. Patil College of Engineering, Akurdi, Pune
-
-* GitHub: https://github.com/Sahillalge
-* LinkedIn: www.linkedin.com/in/
-sahil-lalge-8009222a4
-
-
----
-
-⭐ If you find this project interesting, consider giving the repository a star!
+[GitHub](https://github.com/Sahillalge) · [LinkedIn](https://www.linkedin.com/in/sahil-lalge-8009222a4)
