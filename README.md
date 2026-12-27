@@ -338,7 +338,7 @@ Install the following before running the project:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/Sagark7825/Causal-Multimodal-Diagnostic-Agent-for-Medical-Imaging.git
+git clone https://github.com/Sahillalge/MedCausal-AI.git
 
 cd Causal-Multimodal-Diagnostic-Agent-for-Medical-Imaging
 ```
@@ -579,13 +579,15 @@ The system has not been established as a clinically validated medical device. Al
 
 ## 👨‍💻 Developer
 
-**Sagar Khandagale**
+**Sahil Lalge**
 
 Computer Engineering Student
 D. Y. Patil College of Engineering, Akurdi, Pune
 
-* GitHub: https://github.com/Sagark7825
-* LinkedIn: https://linkedin.com/in/sagar-khandagale-617a992a3
+* GitHub: https://github.com/Sahillalge
+* LinkedIn: www.linkedin.com/in/
+sahil-lalge-8009222a4
+
 
 ---
 
